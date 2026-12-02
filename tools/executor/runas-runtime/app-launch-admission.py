@@ -27,6 +27,11 @@ def admit_builds(admission, transport, inventory):
         built_source = (directory / name).read_bytes()
         if built_source != current.read_bytes() or digest(built_source) != record.get("sourceSha256"):
             raise ValueError("Application launcher build differs from its reviewed source: " + name)
+    header = "close-inherited-fds.h"
+    built_header = (transport / header).read_bytes()
+    if (built_header != (ROOT / "tools/executor/bionic-supervisor" / header).read_bytes()
+            or digest(built_header) != transport_build.get("fdHeaderSha256")):
+        raise ValueError("Application transport descriptor cleanup source differs from its build")
     if (admission / "runtime-inventory.h").read_bytes() != inventory:
         raise ValueError("Application launcher build uses another runtime inventory")
     record = {"schema": "codex.app-launch-build.v1", "launchOrigin": "android-app",
@@ -53,8 +58,13 @@ def verify(record, libraries, read_library):
             or bootstrap["runtimeHome"] != "/data/user/0/com.ai.codex/files/native-runtime-v1/python"
             or bootstrap["cryptoSha256"] != "a0dd60d620cd61bac7306a8293bcb82103971a4dcfc8c11fd55be3653beb42c4"):
         raise ValueError("Application bootstrap build is not the distinct Android profile")
-    if (type(transport) is not dict or set(transport) != {"schema", "androidExecuted", "sourceSha256", "librarySha256", "ndk"}
-            or transport["schema"] != "codex.app-transport-build.v1" or transport["androidExecuted"] is not False):
+    fields = {"schema", "androidExecuted", "sourceSha256", "librarySha256", "ndk"}
+    if type(transport) is not dict or transport.get("schema") not in {
+            "codex.app-transport-build.v1", "codex.app-transport-build.v2"}:
+        raise ValueError("Application transport build schema differs")
+    if transport["schema"] == "codex.app-transport-build.v2":
+        fields.add("fdHeaderSha256")
+    if set(transport) != fields or transport["androidExecuted"] is not False:
         raise ValueError("Application transport build schema differs")
     for build in (bootstrap, transport):
         if build["ndk"] != "29.0.14206865":

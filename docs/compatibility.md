@@ -12,6 +12,27 @@
 
 [后端与环境架构](architecture.md) · [普通 UID 诊断工具](../tools/phone-probe/README.md) · [手机操控记录](phone-mcp-dshgo-port.md)
 
+## Linux 4.14 兼容分支
+
+Android 原生执行器启动时枚举并关闭未显式传入的文件描述符，以支持缺少
+`close_range` 的内核。普通 UID 的命令和终端执行器通过 `waitid` 确认子进程
+归属。执行器是唯一的回收方，发信号之前保留子进程的等待状态，避免误用已回收的
+PID。完整的退出与清理仍以子进程回收结果及实际输出流 EOF 为准。
+
+在 QEMU 中，AOSP Linux `4.14.150+` 和 Debian Linux `4.19.316` 的普通 UID
+测试均通过了命令执行、终端执行、FD 清理、取消并回收子进程和终端中断。
+两个内核均无 `close_range`，Debian 内核也无 `pidfd_open`。这些测试覆盖
+原生执行器的内核行为，Android 冷启动需要单独验收。
+
+Android 原生执行器需要从 Zygote 继承 seccomp 过滤器。小米平板 5（nabu，
+HyperOS 3 移植版、Android 15、`4.14.180-moon-os3-ga5805c039`）上，v85
+在此项检查处退出。现场日志显示 Zygote 在 SELinux Permissive 时跳过
+seccomp，应用进程实际为 `Seccomp: 0`。该 ROM 要完成桌面冷启动验收，
+需要先恢复 Zygote 对普通应用的过滤器，再安装用于验收的构建。
+
+完整打包时要重编应用 transport、基础启动器和普通 UID 执行器，重新生成原生
+清单。启用可选的普通 UID PTY 时，需要提供与当前源码匹配的 PTY 构建证据。
+
 ## PRoot seccomp 自动选择
 
 安装准备、桌面会话和普通 Python 工具入口会先执行一个固定的嵌套启动测试。只有 PRoot 实际报告已启用 seccomp 加速，且多次 exec 与子进程测试正常退出时，才保留加速。若失败或未检测到加速，再验证关闭加速的兼容模式；兼容模式通过后才设置 `PROOT_NO_SECCOMP=1`。两种模式都失败时终止原操作，不执行安装脚本或用户任务，也不把设备永久标记为“不支持”。

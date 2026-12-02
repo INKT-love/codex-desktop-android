@@ -44,17 +44,21 @@ def production_pty(build):
             or record["androidCandidateExecuted"] is not False):
         raise ValueError("Invalid PTY build scope")
     sources = {}
+    current_sources = {"tty-runner.c", "tty_wire.py", "tty_processes.py",
+                       "close-inherited-fds.h", "owned-child.h"}
     for row in record["source"]:
         data = file_under(build, row["local"]).read_bytes()
         if digest(data) != row["sha256"] or row["local"] in sources:
             raise ValueError("PTY source evidence differs")
         sources[row["local"]] = row["sha256"]
         name = PurePosixPath(row["local"]).name
-        if name in ("tty-runner.c", "tty_wire.py", "tty_processes.py"):
+        if name in current_sources:
             if (ROOT / "tools/executor/bionic-supervisor" / name).read_bytes() != data:
                 raise ValueError("Packaged PTY implementation differs from its build: " + name)
     if {p.relative_to(build).as_posix() for p in (build / "source").rglob("*") if p.is_file()} != set(sources):
         raise ValueError("PTY frozen source inventory differs")
+    if not {"source/" + name for name in current_sources} <= set(sources):
+        raise ValueError("PTY build must include the complete current native sources")
     for row in record["headers"]:
         if digest(file_under(build, "headers/" + row["path"]).read_bytes()) != row["sha256"]:
             raise ValueError("PTY frozen NDK header differs: " + row["path"])

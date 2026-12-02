@@ -10,6 +10,7 @@ target_link_options(codex_shizuku_transport PRIVATE -Wl,-z,relro,-z,now,-z,noexe
 option(CODEX_BUILD_APP_TRANSPORT "Build the separate Android app owner transport" OFF)
 if(CODEX_BUILD_APP_TRANSPORT)
     add_library(codex_app_transport SHARED app-spawn.c)
+    target_include_directories(codex_app_transport PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../bionic-supervisor")
     target_compile_features(codex_app_transport PRIVATE c_std_11)
     target_compile_options(codex_app_transport PRIVATE -Wall -Wextra -Werror -fstack-protector-strong)
     target_link_options(codex_app_transport PRIVATE -Wl,--no-undefined,-z,relro,-z,now,-z,noexecstack,-z,max-page-size=16384)

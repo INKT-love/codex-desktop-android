@@ -12,10 +12,11 @@ forking its sole initial command. Its SIGCHLD disposition is `SIG_DFL`, with no
 cleanup premise is used. It installs no new filesystem or syscall sandbox.
 
 On completion, cancellation, timeout, command EOF or output/control failure it
-repeatedly discovers possible direct children from `/proc`, opens their pidfds,
-and verifies each is *currently its waitable child* using
-`waitid(P_PIDFD, ..., WEXITED|WNOHANG|WNOWAIT|__WALL)` before signaling via that
-pidfd. A stale numeric PID alone never authorizes a signal. Killing a parent
+repeatedly discovers possible direct children from `/proc` and verifies each
+is its currently live waitable child with
+`waitid(P_PID, ..., WEXITED|WNOHANG|WNOWAIT|__WALL)` before signaling. The sole
+waiter does not reap between the check and signal. A child that exits during
+that interval stays waitable and its PID cannot be reused. Killing a parent
 reparents its surviving descendants to the nearest living subreaper, eventually
 this owner. Nested subreapers, setsid, setpgid and double-fork do not change the
 ancestry invariant. Non-SIGCHLD clone children are covered by `__WALL`.
@@ -37,7 +38,7 @@ ordinary `/proc/PID/stat` and the kernel wait relationship, not PPID text alone.
 - Discovery can miss racing tasks. It is retried; an incomplete scan cannot
   cause a successful cleanup result because the separate wait witness remains.
 - No finite cleanup deadline is promised for uninterruptible kernel tasks,
-  indefinitely spawning descendants, denied proc/pidfd access or broken kernel
+  indefinitely spawning descendants, denied proc access or broken kernel
   behavior. After the declared grace interval, report retained ownership and
   keep the actual owner alive. The calling backend must retain/quarantine its
   workspace lease if no successful result and real owner wait are available.

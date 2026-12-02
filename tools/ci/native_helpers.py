@@ -33,6 +33,7 @@ def build(project: Path, destination: Path) -> None:
         "native-process-fd-abi": "native-process-fd-abi.c",
     }
     for relative in (*inputs.values(), "native-open-beneath.h", "native-runner-seccomp.h",
+                     "bionic-supervisor/close-inherited-fds.h", "bionic-supervisor/owned-child.h",
                      "bionic-supervisor/host-fd-seccomp.h",
                      "bionic-cwd/cwd.c", "bionic-cwd/exports.map"):
         output = source / relative

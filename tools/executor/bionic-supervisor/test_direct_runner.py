@@ -6,10 +6,12 @@ the adjacent C files. No simulated lifecycle record or syscall result.
 import base64
 import ctypes
 import errno
+import fcntl
 import importlib
 import json
 import os
 from pathlib import Path
+import resource
 import selectors
 import signal
 import socket
@@ -27,7 +29,7 @@ OBSERVATIONS = []
 
 
 class Running:
-    def __init__(self, command, cwd, *, acknowledge=True, **limits):
+    def __init__(self, command, cwd, *, acknowledge=True, extra_fds=(), preexec_fn=None, **limits):
         self.control, control_child = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         self.command, command_child = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         self.input_read, self.input_write = os.pipe2(os.O_CLOEXEC)
@@ -37,7 +39,8 @@ class Running:
             environment=environment, **allowances))
         inherited = (config, self.input_read, control_child.fileno(), command_child.fileno())
         self.process = subprocess.Popen([str(BUILD / "direct-runner"), *map(str, inherited)],
-            pass_fds=inherited, close_fds=True, env={}, stdin=subprocess.DEVNULL,
+            pass_fds=(*inherited, *extra_fds), preexec_fn=preexec_fn,
+            close_fds=True, env={}, stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         os.close(config);os.close(self.input_read)
         control_child.close();command_child.close()
@@ -121,6 +124,23 @@ class Running:
 
 
 class DirectRunnerTests(unittest.TestCase):
+    def test_inherited_fd_above_current_limit_is_closed(self):
+        def lower_limit():
+            resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
+
+        low = os.open("/dev/null", os.O_RDONLY)
+        try:
+            high = fcntl.fcntl(low, fcntl.F_DUPFD_CLOEXEC, 128)
+            try:
+                current = self.run_command(
+                    ["/bin/sh", "-c", f"test ! -e /proc/self/fd/{high}"],
+                    extra_fds=(high,), preexec_fn=lower_limit)
+                self.assertEqual(current.finish()["exitCode"], 0)
+            finally:
+                os.close(high)
+        finally:
+            os.close(low)
+
     def setUp(self):
         if sys.platform != "linux" or os.getuid() == 0:
             self.fail("Real nonroot Linux required")

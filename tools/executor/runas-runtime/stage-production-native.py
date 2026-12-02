@@ -138,7 +138,8 @@ def production_direct(build):
     sources = json.loads(manifest_bytes)
     recipe = ROOT / "tools/executor/bionic-supervisor"
     expected = {name: recipe / name for name in (
-        "direct-runner.c", "direct-worker.c", "direct_wire.py", "direct-design.md", "direct-api.md",
+        "direct-runner.c", "direct-worker.c", "close-inherited-fds.h", "owned-child.h",
+        "direct_wire.py", "direct-design.md", "direct-api.md",
         "test_direct_runner.py", "build-direct-windows.py")}
     expected["check-elf.py"] = ROOT / "tools/executor/bionic-runtime/shizuku-check-elf.py"
     expected["android_ndk_host.py"] = ROOT / "tools/executor/android_ndk_host.py"

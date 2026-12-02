@@ -32,6 +32,9 @@
 #define __WALL 0x40000000
 #endif
 
+#include "close-inherited-fds.h"
+#include "owned-child.h"
+
 #define MAX_FRAME 196608
 #define PROFILE "bionic-direct-v1"
 struct configuration {
@@ -48,7 +51,7 @@ struct output_stream {
 };
 static struct configuration cfg;
 static volatile sig_atomic_t cancellation;
-static int control_broken,leader=-1,leader_pidfd=-1,leader_reaped;
+static int control_broken,leader=-1,leader_reaped;
 static int exit_code=-1,exit_signal,setup_error,setup_stage;
 static int64_t deadline;
 static uint64_t reaped_count,signal_count,forwarded_total;
@@ -87,21 +90,6 @@ static int identity(void) {
         errno=EPERM;return -1;
     }
     return 0;
-}
-static int keep(const int *fds,size_t count) {
-    int ordered[8];
-    if(count>8){errno=EINVAL;return -1;}
-    memcpy(ordered,fds,count*sizeof(int));
-    for(size_t i=0;i<count;i++)for(size_t j=i+1;j<count;j++)if(ordered[j]<ordered[i]){
-        int t=ordered[i];ordered[i]=ordered[j];ordered[j]=t;
-    }
-    unsigned first=3;
-    for(size_t i=0;i<count;i++){
-        if(ordered[i]<3||(i&&ordered[i]==ordered[i-1])){errno=EINVAL;return -1;}
-        if(first<(unsigned)ordered[i]&&syscall(SYS_close_range,first,(unsigned)ordered[i]-1,0)<0)return -1;
-        first=(unsigned)ordered[i]+1;
-    }
-    return (int)syscall(SYS_close_range,first,UINT_MAX,0);
 }
 static char *string(unsigned char **cursor,const unsigned char *end) {
     if(end-*cursor<4){errno=EPROTO;return NULL;}
@@ -142,9 +130,9 @@ static int configuration(int fd) {
     return cfg.cwd_fd<0?-1:0;
 }
 static void cancelled_signal(int sig) {(void)sig;cancellation=1;}
-static int signal_pidfd(int fd,int sig) {
-    if(syscall(SYS_pidfd_send_signal,fd,sig,NULL,0)==0){signal_count++;return 0;}
-    return errno==ESRCH?0:-1;
+static int signal_child(pid_t pid, int sig) {
+    if(signal_owned_child(pid,sig,0)==0){signal_count++;return 0;}
+    return errno==ESRCH||errno==ECHILD?0:-1;
 }
 static int commands(void) {
     for(unsigned i=0;i<32;i++){
@@ -153,7 +141,7 @@ static int commands(void) {
         if(size<0){if(errno==EINTR)continue;if(errno==EAGAIN||errno==EWOULDBLOCK)return 0;return -1;}
         if(size!=1||(data[0]!='T'&&data[0]!='I')){errno=EPROTO;return -1;}
         if(data[0]=='T')cancellation=1;
-        else if(leader_pidfd>=0&&!leader_reaped&&signal_pidfd(leader_pidfd,SIGINT)<0)return -1;
+        else if(leader>0&&!leader_reaped&&signal_child(leader,SIGINT)<0)return -1;
     }
     return 0;
 }
@@ -225,8 +213,8 @@ static void child(int output,int error,int setup,int gate,pid_t parent,uint64_t 
     sigset_t empty;sigemptyset(&empty);
     if(sigprocmask(SIG_SETMASK,&empty,NULL)<0)goto failed;
     stage=3;
-    {int fds[]={setup,gate};if(keep(fds,2)<0)goto failed;}
-    /* The owner gets a pidfd and verifies child ownership before allowing exec. */
+    {int fds[]={setup,gate};if(close_inherited_fds(fds,2)<0)goto failed;}
+    /* The owner verifies the live child relationship before allowing exec. */
     char permission;ssize_t got;
     do {got=read(gate,&permission,1);} while(got<0&&errno==EINTR);
     if(got!=1||permission!='X'){errno=ECANCELED;goto failed;}close(gate);
@@ -266,21 +254,14 @@ static int maybe_direct_child(pid_t pid) {
     return sscanf(end+1," %c %ld",&state,&parent)==2&&parent==getpid();
 }
 static int terminate_children(void) {
-    /* /proc is only candidate discovery. A kernel wait on the stable pidfd
-     * authorizes a signal, and a separate ECHILD is the completion witness. */
+    /* /proc supplies candidates. A non-reaping kernel wait authorizes the
+     * signal, and a separate ECHILD is the completion witness. */
     DIR *directory=opendir("/proc");if(!directory)return -1;
     int failed=0;struct dirent *entry;
     while((entry=readdir(directory))){
         char *end;long number=strtol(entry->d_name,&end,10);
         if(!*entry->d_name||*end||number<=0||number>INT_MAX||!maybe_direct_child((pid_t)number))continue;
-        int fd=(int)syscall(SYS_pidfd_open,(pid_t)number,0);
-        if(fd<0){if(errno!=ESRCH&&errno!=ENOENT)failed=errno;continue;}
-        siginfo_t info={0};
-        int result=waitid(P_PIDFD,(id_t)fd,&info,WEXITED|WNOHANG|WNOWAIT|__WALL);
-        if(result==0){
-            if(!info.si_pid&&signal_pidfd(fd,SIGKILL)<0)failed=errno;
-        }else if(errno!=ECHILD&&errno!=ESRCH)failed=errno;
-        close(fd);
+        if(signal_child((pid_t)number,SIGKILL)<0)failed=errno;
     }
     closedir(directory);
     if(failed){errno=failed;return -1;}return 0;
@@ -324,12 +305,8 @@ static int supervise(void) {
     int fork_error=errno;
     close(out[1]);close(err[1]);close(setup[1]);close(gate[0]);
     if(leader<0){close(gate[1]);return no_worker_result(11,fork_error);}
-    leader_pidfd=(int)syscall(SYS_pidfd_open,leader,0);
-    int launch_error=leader_pidfd<0?errno:0;
-    if(!launch_error){
-        siginfo_t info={0};
-        if(waitid(P_PIDFD,(id_t)leader_pidfd,&info,WEXITED|WNOHANG|WNOWAIT|__WALL)<0)launch_error=errno;
-    }
+    int running=owned_child_running(leader);
+    int launch_error=running<0?errno:running?0:ESRCH;
     if(!launch_error&&!cancellation&&write_complete(gate[1],"X",1)<0)launch_error=errno;
     close(gate[1]);
     struct output_stream streams[2]={{.fd=out[0],.destination=1},{.fd=err[0],.destination=2}};
@@ -353,7 +330,7 @@ static int supervise(void) {
         if(terminating&&!strcmp(outcome,"exited")&&(cancellation||time>=deadline))
             outcome=cancellation?"cancelled":"timeout";
         if(terminating&&!empty){
-            if(leader_pidfd>=0&&!leader_reaped&&signal_pidfd(leader_pidfd,SIGKILL)<0)setup_error=errno;
+            if(!leader_reaped&&signal_child(leader,SIGKILL)<0)setup_error=errno;
             if(terminate_children()<0)setup_error=errno;
         }
         int previous_leader=leader_reaped;
@@ -421,7 +398,6 @@ static int supervise(void) {
     (void)shutdown(cfg.control,SHUT_RD);
     (void)packet(result,1);
     close(out[0]);close(err[0]);close(setup[0]);
-    if(leader_pidfd>=0)close(leader_pidfd);
     return started?0:70;
 }
 int main(int argc,char **argv) {
@@ -433,7 +409,7 @@ int main(int argc,char **argv) {
         fds[i]=(int)value;
     }
     cfg.input=fds[1];cfg.control=fds[2];cfg.command=fds[3];
-    if(keep(fds,4)<0||identity()<0)return 70;
+    if(close_inherited_fds(fds,4)<0||identity()<0)return 70;
     struct sigaction normal={.sa_handler=SIG_DFL};sigemptyset(&normal.sa_mask);
     if(sigaction(SIGCHLD,&normal,NULL)<0||prctl(PR_SET_CHILD_SUBREAPER,1,0,0,0)<0||
        prctl(PR_SET_DUMPABLE,0,0,0,0)<0)return 70;

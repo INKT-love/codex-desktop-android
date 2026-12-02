@@ -41,7 +41,8 @@ def main():
 
     names = ["AndroidManifest.xml", "ProbeActivity.java", "probe.c", "worker.c", "build.py"]
     inputs = {"phone-probe/" + name: Path(__file__).with_name(name) for name in names}
-    for name in ("direct-runner.c", "tty-runner.c", "direct-api.md", "direct_wire.py", "tty_wire.py"):
+    for name in ("direct-runner.c", "tty-runner.c", "close-inherited-fds.h", "owned-child.h",
+                 "direct-api.md", "direct_wire.py", "tty_wire.py"):
         inputs["bionic-supervisor/" + name] = ROOT / "tools/executor/bionic-supervisor" / name
     source = output / "source"
     inventories = []

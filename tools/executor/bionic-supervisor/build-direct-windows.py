@@ -34,7 +34,8 @@ def main():
     source = output / "source"
     source.mkdir()
     inputs = {name: Path(__file__).with_name(name) for name in (
-        "direct-runner.c", "direct-worker.c", "direct_wire.py", "direct-design.md", "direct-api.md",
+        "direct-runner.c", "direct-worker.c", "close-inherited-fds.h", "owned-child.h",
+        "direct_wire.py", "direct-design.md", "direct-api.md",
         "test_direct_runner.py", "build-direct-windows.py")}
     check = ROOT / "tools/executor/bionic-runtime/shizuku-check-elf.py"
     inputs["check-elf.py"] = check

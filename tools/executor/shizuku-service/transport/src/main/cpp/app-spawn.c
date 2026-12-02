@@ -16,22 +16,31 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-static int admitted_identity(uid_t application_uid) {
+#include "close-inherited-fds.h"
+
+static const char *identity_error(jint requested_uid) {
+    const uid_t application_uid = (uid_t)requested_uid;
     uid_t real, effective, saved;
     gid_t greal, geffective, gsaved;
     struct __user_cap_header_struct header = {.version = _LINUX_CAPABILITY_VERSION_3};
     struct __user_cap_data_struct capabilities[2] = {{0}, {0}};
-    if (application_uid < 10000 ||
+    if (requested_uid < 10000 ||
             getresuid(&real, &effective, &saved) < 0 || getresgid(&greal, &geffective, &gsaved) < 0 ||
             real != application_uid || effective != real || saved != real ||
-            greal != application_uid || geffective != greal || gsaved != greal ||
-            prctl(PR_GET_SECCOMP, 0, 0, 0, 0) != 2 || prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) != 0 ||
-            syscall(__NR_capget, &header, capabilities) < 0) return 0;
+            greal != application_uid || geffective != greal || gsaved != greal)
+        return "Application transport requires the exact non-root app UID and GID";
+    if (prctl(PR_GET_SECCOMP, 0, 0, 0, 0) != 2)
+        return "Application transport requires Android's inherited seccomp filter (mode 2)";
+    if (prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) != 0)
+        return "Application transport has an unexpected no_new_privs state";
+    if (syscall(__NR_capget, &header, capabilities) < 0)
+        return "Application transport could not verify process capabilities";
     for (int i = 0; i < 2; ++i) {
-        if (capabilities[i].effective || capabilities[i].permitted || capabilities[i].inheritable) return 0;
+        if (capabilities[i].effective || capabilities[i].permitted || capabilities[i].inheritable)
+            return "Application transport requires empty process capabilities";
     }
     /* Empty permitted/inheritable sets also exclude all ambient capabilities. */
-    return 1;
+    return NULL;
 }
 
 static int same_private_data(const char *declared, const char *canonical, uid_t uid) {
@@ -73,8 +82,9 @@ JNIEXPORT jint JNICALL Java_com_ai_codex_shizukuexec_AppNativeSpawn_launch(
         JNIEnv *env, jclass cls, jstring executable, jobjectArray arguments,
         jint application_uid, jstring canonical_data, jint input, jint output, jint report, jint control) {
     (void)cls;
-    if (application_uid < 10000 || !admitted_identity((uid_t)application_uid)) {
-        failure(env, "Application transport requires the exact non-root app identity and inherited seccomp 2");
+    const char *identity = identity_error(application_uid);
+    if (identity != NULL) {
+        failure(env, identity);
         return -1;
     }
     if (!executable || !arguments || !canonical_data) {
@@ -109,7 +119,8 @@ JNIEXPORT jint JNICALL Java_com_ai_codex_shizukuexec_AppNativeSpawn_launch(
     if (pid == 0) {
         static char *const empty_environment[] = {NULL};
         for (int i = 0; i < 4; ++i) if (dup2(fds[i], i) < 0) _exit(126);
-        if (syscall(__NR_close_range, 4U, UINT_MAX, 0U) < 0) _exit(126);
+        const int keep[] = {3};
+        if (close_inherited_fds(keep, 1) < 0) _exit(126);
         if (chdir(data) < 0) _exit(126);
         execve(entry, argv, empty_environment);
         _exit(126);
