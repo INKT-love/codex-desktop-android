@@ -37,7 +37,8 @@ public final class ProbeActivity extends Activity {
         File run = new File(getFilesDir(), "run-" + System.currentTimeMillis());
         try {
             if (!run.mkdir()) throw new IllegalStateException("Cannot create a fresh probe directory");
-            Files.writeString(new File(getFilesDir(), "latest-run.txt").toPath(), run.getName() + "\n");
+            Files.write(new File(getFilesDir(), "latest-run.txt").toPath(),
+                    (run.getName() + "\n").getBytes(StandardCharsets.UTF_8));
             try (FileOutputStream log = new FileOutputStream(new File(run, "results.jsonl"))) {
                 String header = new JSONObject().put("type", "android-context")
                         .put("uid", Process.myUid()).put("pid", Process.myPid())
@@ -78,7 +79,8 @@ public final class ProbeActivity extends Activity {
         } catch (Exception error) {
             display("Probe failed: " + error);
             try {
-                Files.writeString(new File(run, "java-error.txt").toPath(), error.toString() + "\n");
+                Files.write(new File(run, "java-error.txt").toPath(),
+                        (error.toString() + "\n").getBytes(StandardCharsets.UTF_8));
             } catch (Exception writeError) {
                 display("Cannot retain diagnostic: " + writeError);
             }

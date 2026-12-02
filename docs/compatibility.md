@@ -27,8 +27,10 @@ PID。完整的退出与清理仍以子进程回收结果及实际输出流 EOF 
 Android 原生执行器需要从 Zygote 继承 seccomp 过滤器。小米平板 5（nabu，
 HyperOS 3 移植版、Android 15、`4.14.180-moon-os3-ga5805c039`）上，v85
 在此项检查处退出。现场日志显示 Zygote 在 SELinux Permissive 时跳过
-seccomp，应用进程实际为 `Seccomp: 0`。该 ROM 要完成桌面冷启动验收，
-需要先恢复 Zygote 对普通应用的过滤器，再安装用于验收的构建。
+seccomp，应用进程实际为 `Seccomp: 0`。在同一设备的普通应用 UID 下，
+NDK r29 构建的诊断通过了 6 项原生功能测试（文件读写与退出码、缺失命令、
+取消、超时、孤儿回收、PTY 输入输出）。诊断总结果仍报告应用 seccomp
+缺失。桌面冷启动验收需要恢复 Zygote 对普通应用的过滤器，再安装完整构建。
 
 完整打包时要重编应用 transport、基础启动器和普通 UID 执行器，重新生成原生
 清单。启用可选的普通 UID PTY 时，需要提供与当前源码匹配的 PTY 构建证据。
