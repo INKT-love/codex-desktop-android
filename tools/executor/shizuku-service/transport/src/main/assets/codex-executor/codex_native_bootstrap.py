@@ -44,9 +44,12 @@ def process_context(status, context, *, launch_origin="run-as"):
             raise ValueError("Native bootstrap must not possess capabilities")
     if int(status["NoNewPrivs"].strip()) != 0 or int(status["Seccomp"].strip()) != seccomp:
         raise ValueError("Native bootstrap did not preserve its admitted process state")
-    filters = int(status["Seccomp_filters"].strip())
-    if (seccomp == 0 and filters != 0) or (seccomp == 2 and filters < 1):
-        raise ValueError("Native bootstrap inherited filter count differs")
+    # Older kernels expose Seccomp mode without the filter count. Mode 2 is
+    # assigned by the kernel only after attaching a filter.
+    if launch_origin == "run-as" or "Seccomp_filters" in status:
+        filters = int(status["Seccomp_filters"].strip())
+        if (seccomp == 0 and filters != 0) or (seccomp == 2 and filters < 1):
+            raise ValueError("Native bootstrap inherited filter count differs")
     if launch_origin == "run-as":
         if not context.startswith("u:r:runas_app:"):
             raise ValueError("Native bootstrap has an unexpected Android process context")

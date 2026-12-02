@@ -125,6 +125,14 @@ class OriginAdmissionTests(unittest.TestCase):
     def test_application_accepts_recorded_kernel_state_and_observed_domain(self):
         native.process_context(self.observed, self.app_context, launch_origin="android-app")
 
+    def test_application_accepts_filtered_kernel_without_filter_count(self):
+        legacy = {key: value for key, value in self.observed.items() if key != "Seccomp_filters"}
+        native.process_context(legacy, self.app_context, launch_origin="android-app")
+        for mode in ("0", "1"):
+            with self.subTest(mode=mode), self.assertRaises(ValueError):
+                native.process_context({**legacy, "Seccomp": mode}, self.app_context,
+                                       launch_origin="android-app")
+
     def test_application_rejects_runas_unfiltered_state(self):
         with self.assertRaises(ValueError):
             native.process_context(self.runas, self.app_context, launch_origin="android-app")

@@ -63,8 +63,8 @@
     {
       "path": "codex_native_bootstrap.py",
       "source": "tools/executor/shizuku-service/transport/src/main/assets/codex-executor/codex_native_bootstrap.py",
-      "bytes": 18884,
-      "sha256": "9af9d4a958c918454ca292ded6f21880a0a0a4250b4b87ad616cff2e0272e91f"
+      "bytes": 19097,
+      "sha256": "869c99b17c1f91143cca212378bb9bdd82528ae8f4833d69186e2d881e3d65ec"
     },
     {
       "path": "codex_shizuku_bootstrap.py",

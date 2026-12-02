@@ -7,20 +7,51 @@
 #include <limits.h>
 #include <linux/openat2.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 
 #ifdef __ANDROID__
-static int codex_mount_id(int fd, uint64_t *id) {
-    struct statx info;
-    if (syscall(SYS_statx, fd, "", AT_EMPTY_PATH | AT_SYMLINK_NOFOLLOW, STATX_MNT_ID, &info) < 0)
-        return -1;
-    if (!(info.stx_mask & STATX_MNT_ID)) {
-        errno = EOPNOTSUPP;
+static int codex_fdinfo_mount_id(int fd, uint64_t *id) {
+    char path[64], line[128];
+    int length = snprintf(path, sizeof(path), "/proc/self/fdinfo/%d", fd);
+    if (length <= 0 || (size_t)length >= sizeof(path)) {
+        errno = EINVAL;
         return -1;
     }
+    FILE *info = fopen(path, "re");
+    if (!info) return -1;
+    int found = 0;
+    while (fgets(line, sizeof(line), info)) {
+        if (strncmp(line, "mnt_id:\t", 8)) continue;
+        const char *number = line + 8;
+        char *end;
+        errno = 0;
+        unsigned long long mount_id = strtoull(number, &end, 10);
+        if (!errno && *number >= '0' && *number <= '9' &&
+                *end == '\n' && end[1] == '\0' && mount_id > 0) {
+            *id = mount_id;
+            found = 1;
+        }
+        break;
+    }
+    fclose(info);
+    if (found) return 0;
+    errno = EOPNOTSUPP;
+    return -1;
+}
+
+static int codex_mount_id(int fd, uint64_t *id) {
+    struct statx info;
+    if (syscall(SYS_statx, fd, "", AT_EMPTY_PATH | AT_SYMLINK_NOFOLLOW, STATX_MNT_ID, &info) < 0) {
+        if (errno == ENOSYS || errno == EINVAL || errno == EOPNOTSUPP)
+            return codex_fdinfo_mount_id(fd, id);
+        return -1;
+    }
+    if (!(info.stx_mask & STATX_MNT_ID)) return codex_fdinfo_mount_id(fd, id);
     *id = info.stx_mnt_id;
     return 0;
 }
