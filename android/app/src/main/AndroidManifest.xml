@@ -51,7 +51,8 @@
         <service android:name="com.termux.x11.utils.KeyInterceptor" android:label="@string/codex_key_interceptor" tools:replace="android:label" />
         <activity android:name="com.ai.codex.CodexActivity" android:exported="true" android:launchMode="singleTask" android:theme="@style/Theme.AppCompat.DayNight.NoActionBar"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|density|uiMode"
-            android:resizeableActivity="true" android:windowSoftInputMode="stateHidden|adjustNothing">
+            android:resizeableActivity="true" android:supportsPictureInPicture="true"
+            android:windowSoftInputMode="stateHidden|adjustNothing">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

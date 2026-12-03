@@ -1101,8 +1101,15 @@ public class MainActivity extends AppCompatActivity {
         }
 
         getLorieView().freezeDimensions(true);
-        if (!enterPictureInPictureMode(params.build()))
-            getLorieView().freezeDimensions(false);
+        boolean entered = false;
+        try {
+            entered = enterPictureInPictureMode(params.build());
+        } catch (IllegalStateException e) {
+            Log.w("MainActivity", "Picture-in-picture transition refused", e);
+        } finally {
+            if (!entered)
+                getLorieView().freezeDimensions(false);
+        }
     }
 
     @Override
